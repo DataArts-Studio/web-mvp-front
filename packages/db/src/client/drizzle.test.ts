@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkDatabaseHealth, closeDatabase, getDatabase } from './drizzle';
+import {
+  DEFAULT_POOL_MAX,
+  checkDatabaseHealth,
+  closeDatabase,
+  getDatabase,
+  isSupabaseSessionPoolerUrl,
+  resolvePoolMax,
+} from './drizzle';
 
 // postgres 모듈 모킹 (실제 DB 연결 방지)
 vi.mock('postgres', () => {
@@ -52,7 +59,7 @@ describe('데이터베이스 연결 관리 (Database Connection)', () => {
     expect(postgres).toHaveBeenCalledWith(
       'postgres://user:pass@localhost:5432/db',
       expect.objectContaining({
-        max: 5,
+        max: DEFAULT_POOL_MAX,
         idle_timeout: 20,
         connect_timeout: 30,
         ssl: 'require',
@@ -90,5 +97,66 @@ describe('데이터베이스 연결 관리 (Database Connection)', () => {
     const client = (db as any)._.client;
     await closeDatabase();
     expect(client.end).toHaveBeenCalled();
+  });
+
+  it('DB_POOL_MAX 가 있으면 인스턴스당 연결 수로 쓴다', async () => {
+    process.env.DB_POOL_MAX = '4';
+    const postgres = (await import('postgres')).default;
+    getDatabase();
+    expect(postgres).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ max: 4 }));
+  });
+
+  it('세션 풀러 주소면 연결 문자열 없이 경고를 남긴다', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.SUPABASE_DB_URL =
+      'postgres://user.ref:secret@aws-0-ap-northeast-2.pooler.supabase.com:5432/postgres';
+    getDatabase();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).not.toContain('secret');
+  });
+
+  it('트랜잭션 풀러 주소면 경고하지 않는다', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.SUPABASE_DB_URL =
+      'postgres://user.ref:secret@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres';
+    getDatabase();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolvePoolMax', () => {
+  it('값이 없거나 비면 기본값을 쓴다', () => {
+    expect(resolvePoolMax(undefined)).toBe(DEFAULT_POOL_MAX);
+    expect(resolvePoolMax('')).toBe(DEFAULT_POOL_MAX);
+    expect(resolvePoolMax('  ')).toBe(DEFAULT_POOL_MAX);
+  });
+
+  it('1 이상의 정수만 받는다', () => {
+    expect(resolvePoolMax('1')).toBe(1);
+    expect(resolvePoolMax('3')).toBe(3);
+    expect(resolvePoolMax('0')).toBe(DEFAULT_POOL_MAX);
+    expect(resolvePoolMax('-2')).toBe(DEFAULT_POOL_MAX);
+    expect(resolvePoolMax('2.5')).toBe(DEFAULT_POOL_MAX);
+    expect(resolvePoolMax('abc')).toBe(DEFAULT_POOL_MAX);
+  });
+});
+
+describe('isSupabaseSessionPoolerUrl', () => {
+  it('pooler 호스트의 5432 또는 포트 생략은 세션 풀러다', () => {
+    expect(
+      isSupabaseSessionPoolerUrl('postgres://u:p@aws-0-ap-northeast-2.pooler.supabase.com:5432/db')
+    ).toBe(true);
+    expect(
+      isSupabaseSessionPoolerUrl('postgres://u:p@aws-0-ap-northeast-2.pooler.supabase.com/db')
+    ).toBe(true);
+  });
+
+  it('트랜잭션 풀러, 직접 연결, 로컬 DB, 잘못된 주소는 아니다', () => {
+    expect(
+      isSupabaseSessionPoolerUrl('postgres://u:p@aws-0-ap-northeast-2.pooler.supabase.com:6543/db')
+    ).toBe(false);
+    expect(isSupabaseSessionPoolerUrl('postgres://u:p@db.abc.supabase.co:5432/db')).toBe(false);
+    expect(isSupabaseSessionPoolerUrl('postgres://user:pass@localhost:5432/db')).toBe(false);
+    expect(isSupabaseSessionPoolerUrl('not a url')).toBe(false);
   });
 });
