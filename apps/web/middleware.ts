@@ -338,9 +338,10 @@ export const config = {
   // _next/_vercel 내부, Sentry 터널(/monitoring), 실제 정적자산 확장자(끝 고정)를 제외한 모든 경로.
   // `.*\\..*` 처럼 점 전체를 제외하면 `/projects/acme.com` 같은 점 포함 프로젝트 경로가
   // 미들웨어를 건너뛰어 접근 가드가 무력화되므로, 확장자는 끝($)에서만 좁게 제외한다.
+  // html 은 public/ 의 검색엔진 소유확인 파일(google*.html, naver*.html)이 /ko 로 rewrite 돼 404 가 나지 않게 제외한다.
   // 추가로 /projects/:path* 를 명시해 점 유무와 무관하게 접근 가드가 항상 실행되도록 한다.
   matcher: [
-    '/((?!_next|_vercel|monitoring|.*\\.(?:ico|png|jpg|jpeg|gif|svg|webp|webmanifest|txt|xml|js|css|map|woff2?)$).*)',
+    '/((?!_next|_vercel|monitoring|.*\\.(?:ico|png|jpg|jpeg|gif|svg|webp|webmanifest|txt|xml|html|js|css|map|woff2?)$).*)',
     '/projects/:path*',
   ],
 };

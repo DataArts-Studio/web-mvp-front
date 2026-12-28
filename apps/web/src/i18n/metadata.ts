@@ -26,7 +26,8 @@ export async function buildLocaleMetadata({
   const enPath = path === '/' ? '/en' : `/en${path}`;
 
   return {
-    title: t('title'),
+    // 랜딩 title 에는 브랜드명이 이미 들어 있어, 루트 template('%s | 테스티아(Testea)')을 적용하지 않는다.
+    title: path === '/' ? { absolute: t('title') } : t('title'),
     description: t('description'),
     alternates: {
       canonical: locale === 'ko' ? path : enPath,
